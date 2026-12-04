@@ -1,9 +1,9 @@
 #ifndef MANIFOLD_H
 #define MANIFOLD_H
 
-class manifold {
+class Manifold {
 public:
-    manifold(float equation) {
+    Manifold(float equation) {
 
     }
 
