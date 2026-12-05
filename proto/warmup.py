@@ -14,7 +14,7 @@ y = x
 xv, yv = np.meshgrid(x, y, indexing = "ij")
 dx = x[1] - x[0]
 dy = dx
-print(np.shape(xv), np.shape(dy))
+#print(np.shape(xv), np.shape(dy))
 
 # f(x, y) = sin(x) * cos(x)
 zv = np.multiply(np.sin(xv), np.cos(yv))
@@ -40,13 +40,15 @@ P = np.stack([xv, yv, zv], axis = -1)
 # using a 3-point forward difference formula
 
 # or just evaluate the gradient directly
-dP_x = np.multiply(np.cos(xv), np.cos(yv))
-dP_y = np.multiply(np.sin(xv), -np.cos(yv))
+dP_x = np.stack([np.ones((N, N)), np.zeros((N, N)), np.multiply(np.cos(xv), np.cos(yv))], axis = -1) # shape (N, N, 2)
+
+dP_y = np.stack([np.zeros((N, N)), np.ones((N, N)), np.multiply(np.sin(xv), -np.cos(yv))], axis = -1)
 
 # The resulting gradient exact and approx as an array of shape (N, N, 2, 3)
 # index 2 over (dP_x, dP_y) and index 3 over (x, y, z)
 dP = np.stack([dP_x, dP_y], axis=-2)
 #dP_ex = np.stack([dPx, dPy], axis=-2)
+print(np.shape(dP))
 
 
 # metric tensor
@@ -58,17 +60,60 @@ import scipy
 
 K = 25
 
-x_k, y_k = np.linspace(-1.5, 1,5, K), np.linspace(-1.5, 1.5, K)
+x_k, y_k = np.linspace(-1.5, 1.5, K), np.cos(np.linspace(-1.5, 1.5, K))
 
-# flatten as a 1D array
-x0 = np.concatenate((x_k, y_k), axis = 0)
+
+# flatten as a 1D array, only pass interior points so endpoints stay fixed
+x0_in = np.concatenate((x_k[1:-1], y_k[1:-1]), axis = 0)
+
+# function P(x,y) = (x,y, cos(x) * sin(y))
+def P(u, v):
+    return np.stack([u, v, np.multiply(np.cos(u), np.sin(v))], axis=-1)
 
 # cost function whose input is 1D array
-def E(x, *args):
-    return np.sum([])
+def E(params, fun, *args):
+    # halve the params into two, -1 infers the length is K
+    u_int, v_int = params.reshape(2, -1)
+    u = np.concatenate([[x_k[0]], u_int, [x_k[-1]]])
+    v = np.concatenate([[y_k[0]], v_int, [y_k[-1]]])
+    points = fun(u, v)
+    difference = np.diff(points, axis = 0)
+    sq_norm_diff = np.square(np.linalg.norm(difference, axis=1))
+    return float(np.sum(sq_norm_diff))
 
-x_opt = scipy.optimize.minimize(E, x0, method="BFGS")
+
+'''
+I wish this was my code but I experimented with matplotlib animations with AI
+'''
+from matplotlib.animation import FuncAnimation
+
+history = [x0_in.copy()]
+
+def record_step(intermediate_result):
+    history.append(intermediate_result.x.copy())
+
+x_opt = scipy.optimize.minimize(E, x0_in, method="BFGS", args=P, callback = record_step)
+
+line, = ax.plot([], [], [], color = "blue", linewidth = 2, zorder=10)
+
+u_sol, v_sol = x_opt.x.reshape(2, -1)
+
+def update(frame):
+    u_sol, v_sol = history[frame].reshape(2, -1)
+    # add the exterior points to the solution
+    u_sol = np.concatenate([[x_k[0]], u_sol, [x_k[-1]]])
+    v_sol = np.concatenate([[y_k[0]], v_sol, [y_k[-1]]])
+
+    line.set_data(v_sol, u_sol)
+    line.set_3d_properties(P(u_sol, v_sol)[:,2])
+    ax.set_title(f"Iteration {frame} / {len(history)}")
+    return line
+# print the solution vs original
+ax.plot(y_k, x_k, P(x_k, y_k)[:,2], color="red", linewidth=2, zorder=10)
+print(u_sol, v_sol)
+#ax.plot(v_sol, u_sol, P(u_sol, v_sol)[:,2], color="blue", linewidth=2, zorder=10)
 
 #ax.plot()
-plt.title("A surface")
+ani = FuncAnimation(fig, update, frames=len(history), interval=50, blit=False, repeat=True)
+#plt.title("A surface")
 plt.show()
